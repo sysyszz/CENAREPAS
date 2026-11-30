@@ -121,6 +121,17 @@ export class ClientesService {
   }
 
   static async delete(id) {
+    const cliente = await query('SELECT id_usuario FROM cliente WHERE id_cliente = $1', [id]);
+    if (cliente.rows[0]?.id_usuario) throw conflict('Este cliente tiene una cuenta en la app; puedes inactivarlo.');
+    const asociados = [
+      { sql: 'SELECT 1 FROM pedido WHERE id_cliente = $1 LIMIT 1', mensaje: 'Este cliente tiene pedidos asociados; no se puede eliminar, solo inactivar.' },
+      { sql: 'SELECT 1 FROM venta WHERE id_cliente = $1 LIMIT 1', mensaje: 'Este cliente tiene ventas asociadas; no se puede eliminar, solo inactivar.' },
+      { sql: 'SELECT 1 FROM abono WHERE id_cliente = $1 UNION ALL SELECT 1 FROM credito WHERE id_cliente = $1', mensaje: 'Este cliente tiene abonos o créditos asociados; no se puede eliminar, solo inactivar.' },
+    ];
+    for (const { sql, mensaje } of asociados) {
+      const hay = await query(`SELECT EXISTS (${sql}) AS hay`, [id]);
+      if (hay.rows[0].hay) throw conflict(mensaje);
+    }
     const res = await query(
       `UPDATE cliente SET estado = 'Inactivo' WHERE id_cliente = $1 RETURNING id_cliente`,
       [id]
