@@ -70,7 +70,7 @@ export function useCategorias() {
       setCategorias((prev) => prev.filter((c) => c.id_categoria !== deleteDialog.id));
       toast.success('Categoría eliminada');
     } catch (error) {
-      toast.error('No se pudo eliminar la categoría');
+      toast.error('No se pudo eliminar la categoría: no se puede eliminar porque está asociada a un pedido.');
     } finally {
       setIsDeleting(false);
       setDeleteDialog({ isOpen: false, id: null, nombre: '' });
@@ -137,4 +137,3 @@ export function useCategorias() {
     handleConfirmStatusChange,
   };
 }
-
