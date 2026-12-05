@@ -4,14 +4,17 @@ import { useVentas, esVentaAnulada } from '../hooks/useVentas';
 import { useAnularVenta } from '../hooks/useAnularVenta';
 import ComprobanteVentaButton from '../components/ComprobanteVentaButton';
 import AnularVentaButton from '../components/AnularVentaButton';
-import AnularVentaModal from '../components/AnularVentaModal';
+import VentaFormModal from '../components/VentaFormModal';
 import { getClientes } from '../../clientes/services/clientesService';
 import { getUsuarios } from '../../usuarios/services/usuariosService';
+import { getSedes } from '../../sedes/services/sedesService';
 import { DataTable } from '../../../shared/components/DataTable';
 import { RowActions } from '../../../shared/components/RowActions';
+import ConfirmDialog from '../../../shared/components/ConfirmDialog';
 import DetailModal from '../../../shared/components/DetailModal';
 import PageHeader from '../../../shared/components/PageHeader';
 import { MetricCard } from '../../../shared/components/MetricCard';
+import { usePermissions } from '../../../shared/contexts/PermissionContext';
 import EstadoBadge from '../../../shared/ui/EstadoBadge';
 import { CustomSelect } from '../../../shared/components/CustomSelect';
 import ErrorBanner from '../../../shared/components/ErrorBanner';
@@ -25,12 +28,17 @@ const conEstadoAlFinal = (columns) => [
 ];
 
 export default function VentasPage() {
+  const { can } = usePermissions();
   const {
     rawVentas,
     searchQuery,
     setSearchQuery,
     estadoFilter,
     setEstadoFilter,
+    showModal,
+    setShowModal,
+    isSaving,
+    handleCreate,
     detailModal,
     setDetailModal,
     isLoading,
@@ -39,17 +47,21 @@ export default function VentasPage() {
     mostrarAnuladas,
     setMostrarAnuladas,
   } = useVentas();
-  const anulacion = useAnularVenta(refetch);
+  const accionVenta = useAnularVenta(refetch);
   const [clientes, setClientes] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
+  const [sedes, setSedes] = useState([]);
 
   useEffect(() => {
     getClientes().then((data) => {
       if (Array.isArray(data)) setClientes(data);
-    }).catch(() => {});
+    }).catch(() => { });
     getUsuarios().then((data) => {
       if (Array.isArray(data)) setUsuarios(data);
-    }).catch(() => {});
+    }).catch(() => { });
+    getSedes().then((data) => {
+      if (Array.isArray(data)) setSedes(data);
+    }).catch(() => { });
   }, []);
 
   const clientesNames = useMemo(
@@ -60,9 +72,12 @@ export default function VentasPage() {
     () => Object.fromEntries(usuarios.map((u) => [u.id_usuario, u.nombre])),
     [usuarios]
   );
+  const sedesNames = useMemo(
+    () => Object.fromEntries(sedes.map((s) => [s.id_sede, s.nombre])),
+    [sedes]
+  );
 
-
-  // Las tarjetas no cuentan las ventas anuladas (su dinero ya no es una venta).
+  // Las tarjetas excluyen ventas anuladas.
   const vigentes = useMemo(() => rawVentas.filter((v) => !esVentaAnulada(v)), [rawVentas]);
   const totalVentas = vigentes.length;
   const ventasHoy = useMemo(
@@ -75,21 +90,23 @@ export default function VentasPage() {
     return rawVentas.filter((v) => {
       if (!mostrarAnuladas && esVentaAnulada(v)) return false;
       const q = (searchQuery || '').toLowerCase().trim();
-      const clienteNombre = (clientesNames[v.id_cliente] || '').toLowerCase();
-      const usuarioNombre = (usuariosNames[v.id_usuario] || '').toLowerCase();
+      const clienteNombre = (v.cliente_nombre || clientesNames[v.id_cliente] || '').toLowerCase();
+      const usuarioNombre = (v.usuario_nombre || usuariosNames[v.id_usuario] || '').toLowerCase();
+      const sedeNombre = (v.sede_nombre || sedesNames[v.id_sede] || '').toLowerCase();
       const matchesSearch =
         !q ||
         String(v.id_venta).toLowerCase().includes(q) ||
+        String(v.id_pedido || '').toLowerCase().includes(q) ||
         String(v.id_cliente).toLowerCase().includes(q) ||
         clienteNombre.includes(q) ||
         usuarioNombre.includes(q) ||
-        String(v.id_sede).toLowerCase().includes(q) ||
+        sedeNombre.includes(q) ||
         (v.medio_pago || '').toLowerCase().includes(q);
       const isTodosEstado = estadoFilter === 'Todos' || estadoFilter === 'Todos los estados';
       const matchesEstado = isTodosEstado || String(v.estado).toLowerCase() === String(estadoFilter).toLowerCase();
       return matchesSearch && matchesEstado;
     });
-  }, [rawVentas, searchQuery, estadoFilter, clientesNames, usuariosNames, mostrarAnuladas]);
+  }, [rawVentas, searchQuery, estadoFilter, clientesNames, usuariosNames, sedesNames, mostrarAnuladas]);
 
   const columns = useMemo(
     () => conEstadoAlFinal([
@@ -99,23 +116,40 @@ export default function VentasPage() {
         render: (value) => <span className="font-mono font-medium text-xs">#{value}</span>,
       },
       {
+        key: 'id_pedido',
+        label: 'Pedido',
+        render: (value) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {value ? `#${value}` : 'Directa'}
+          </span>
+        ),
+      },
+      {
         key: 'id_cliente',
         label: 'Cliente',
-        render: (value) => (
+        render: (value, v) => (
           <span className="font-semibold text-foreground">
-            {clientesNames[value] || (typeof value === 'string' && isNaN(Number(value)) ? value : `Cliente #${value}`)}
+            {v.cliente_nombre || clientesNames[value] || `Cliente #${value}`}
           </span>
         ),
       },
       {
         key: 'id_sede',
         label: 'Sede',
-        render: (value) => <span className="text-muted-foreground text-xs">{value === 1 ? 'Sede Principal (Ibagué)' : `Sede #${value}`}</span>,
+        render: (value, v) => (
+          <span className="text-muted-foreground text-xs">
+            {v.sede_nombre || sedesNames[value] || `Sede #${value}`}
+          </span>
+        ),
       },
       {
         key: 'id_usuario',
         label: 'Vendedor',
-        render: (value) => <span className="text-muted-foreground text-xs">{usuariosNames[value] || `Usuario #${value}`}</span>,
+        render: (value, v) => (
+          <span className="text-muted-foreground text-xs">
+            {v.usuario_nombre || usuariosNames[value] || `Usuario #${value}`}
+          </span>
+        ),
       },
       {
         key: 'fecha_venta',
@@ -129,9 +163,9 @@ export default function VentasPage() {
       {
         key: 'valor_total',
         label: 'Valor Total',
-        render: (value, v) => (
+        render: (value) => (
           <span className="font-semibold text-primary">
-            ${Number(v.totalNum || value || 0).toLocaleString('es-CO')}
+            ${Number(value || 0).toLocaleString('es-CO')}
           </span>
         ),
       },
@@ -153,15 +187,22 @@ export default function VentasPage() {
         key: 'acciones',
         label: 'Acciones',
         render: (_, venta) => (
-          // Solo lectura: Ver detalle y, si no está anulada, Anular venta (dentro del plazo).
           <RowActions
             onView={() => setDetailModal({ isOpen: true, data: venta })}
-            extra={esVentaAnulada(venta) ? null : <AnularVentaButton venta={venta} onAnular={anulacion.abrir} />}
+            extra={
+              can('ventas', 'anular') ? (
+                <AnularVentaButton
+                  venta={venta}
+                  onAnular={accionVenta.abrirAnular}
+                  onRestaurar={accionVenta.abrirRestaurar}
+                />
+              ) : null
+            }
           />
         ),
       },
     ]),
-    [clientesNames, usuariosNames, setDetailModal, anulacion.abrir]
+    [can, clientesNames, usuariosNames, sedesNames, setDetailModal, accionVenta.abrirAnular, accionVenta.abrirRestaurar]
   );
 
   const handleExportPdf = () => {
@@ -169,6 +210,7 @@ export default function VentasPage() {
       data: filteredData,
       columns: [
         { header: 'ID', key: 'id_venta' },
+        { header: 'Pedido', accessor: (v) => (v.id_pedido ? `#${v.id_pedido}` : 'Directa') },
         {
           header: 'Cliente',
           accessor: (v) => v.cliente_nombre || clientesNames[v.id_cliente] || `Cliente #${v.id_cliente}`,
@@ -180,12 +222,12 @@ export default function VentasPage() {
         { header: 'Medio de Pago', key: 'medio_pago' },
         {
           header: 'Valor Total',
-          accessor: (v) => `$${Number(v.totalNum || v.valor_total || 0).toLocaleString('es-CO')}`,
+          accessor: (v) => `$${Number(v.valor_total || 0).toLocaleString('es-CO')}`,
         },
         { header: 'Estado', key: 'estado' },
       ],
       title: 'Reporte de Ventas',
-      subtitle: 'Facturación en mostrador y pedidos liquidados en CENAREPAS',
+      subtitle: 'Facturación en mostrador y pedidos entregados en CENAREPAS',
     });
   };
 
@@ -194,6 +236,7 @@ export default function VentasPage() {
       data: filteredData,
       columns: [
         { header: 'ID Venta', key: 'id_venta', align: 'center' },
+        { header: 'Pedido', accessor: (v) => (v.id_pedido ? `#${v.id_pedido}` : 'Directa'), align: 'center' },
         {
           header: 'Cliente',
           accessor: (v) => v.cliente_nombre || clientesNames[v.id_cliente] || `Cliente #${v.id_cliente}`,
@@ -206,23 +249,28 @@ export default function VentasPage() {
         { header: 'Medio de Pago', key: 'medio_pago' },
         {
           header: 'Valor Total ($)',
-          accessor: (v) => `$${Number(v.totalNum || v.valor_total || 0).toLocaleString('es-CO')}`,
+          accessor: (v) => `$${Number(v.valor_total || 0).toLocaleString('es-CO')}`,
           align: 'right',
         },
         { header: 'Estado', key: 'estado', align: 'center' },
         { header: 'Comprobante URL', key: 'comprobante_url' },
       ],
       title: 'Reporte de Ventas',
-      subtitle: 'Facturación en mostrador y pedidos liquidados en CENAREPAS',
+      subtitle: 'Facturación en mostrador y pedidos entregados en CENAREPAS',
       sheetName: 'Ventas',
     });
   };
+
+  const esAccionAnular = accionVenta.dialogo.accion === 'anular';
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Ventas"
-        subtitle="Pedidos entregados (solo lectura). Para registrar una venta, entrega el pedido desde Pedidos."
+        subtitle="Ventas directas y ventas generadas automáticamente desde pedidos entregados"
+        addLabel="Nueva Venta"
+        addDisabled={!can('ventas', 'crear')}
+        onAdd={() => setShowModal(true)}
         onExportPdf={handleExportPdf}
         onExportExcel={handleExportExcel}
       />
@@ -230,7 +278,7 @@ export default function VentasPage() {
         <MetricCard index={0} title="Ventas Totales ($)" value={`$${ventasHoy.toLocaleString('es-CO')}`} icon={DollarSign} variant="success" />
         <MetricCard index={1} title="Total Registros" value={`${totalVentas} ventas`} icon={BarChart3} variant="primary" />
         <MetricCard index={2} title="Promedio Ticket" value={`$${Math.round(promedioVentas).toLocaleString('es-CO')}`} icon={TrendingUp} variant="accent" />
-        <MetricCard index={3} title="Pagadas" value={rawVentas.filter((v) => String(v.estado).toLowerCase() === 'pagada').length} icon={ShoppingBag} variant="warning" />
+        <MetricCard index={3} title="Pagadas" value={vigentes.filter((v) => String(v.estado).toLowerCase() === 'pagada').length} icon={ShoppingBag} variant="warning" />
       </div>
 
       <ErrorBanner message={loadError} onRetry={refetch} />
@@ -242,7 +290,7 @@ export default function VentasPage() {
         emptyIcon={DollarSign}
         entityName="ventas"
         isFiltered={Boolean(searchQuery || estadoFilter !== 'Todos')}
-        searchPlaceholder="Buscar por ID, cliente, sede o medio de pago..."
+        searchPlaceholder="Buscar por ID, pedido, cliente, sede o medio de pago..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         filters={
@@ -269,17 +317,18 @@ export default function VentasPage() {
           </>
         }
       />
+
       <DetailModal
         isOpen={detailModal.isOpen}
         onClose={() => setDetailModal({ isOpen: false, data: null })}
         title="Detalle de la Venta"
         fields={detailModal.data ? [
           { label: 'ID Venta', value: `#${detailModal.data.id_venta}` },
-          { label: 'Sede / Punto', value: detailModal.data.id_sede === 1 ? 'Sede Principal (Ibagué)' : `Sede #${detailModal.data.id_sede}` },
-          { label: 'Cliente', value: clientesNames[detailModal.data.id_cliente] || `Cliente #${detailModal.data.id_cliente}` },
-          { label: 'Vendedor / Usuario', value: usuariosNames[detailModal.data.id_usuario] || `Usuario #${detailModal.data.id_usuario}` },
+          { label: 'Sede / Punto', value: detailModal.data.sede_nombre || sedesNames[detailModal.data.id_sede] || `Sede #${detailModal.data.id_sede}` },
+          { label: 'Cliente', value: detailModal.data.cliente_nombre || clientesNames[detailModal.data.id_cliente] || `Cliente #${detailModal.data.id_cliente}` },
+          { label: 'Vendedor / Usuario', value: detailModal.data.usuario_nombre || usuariosNames[detailModal.data.id_usuario] || `Usuario #${detailModal.data.id_usuario}` },
           { label: 'Pedido Origen', value: detailModal.data.id_pedido ? `#${detailModal.data.id_pedido}` : 'Venta directa en mostrador' },
-          { label: 'Fecha Venta', value: detailModal.data.fecha_venta },
+          { label: 'Fecha Venta', value: detailModal.data.fecha_venta ? new Date(detailModal.data.fecha_venta).toLocaleString('es-CO') : 'N/A' },
           { label: 'Medio de Pago', value: <span className="capitalize">{detailModal.data.medio_pago}</span> },
           { label: 'Valor Total', value: <span className="font-semibold text-primary">{`$${Number(detailModal.data.valor_total || 0).toLocaleString('es-CO')}`}</span> },
           {
@@ -303,26 +352,35 @@ export default function VentasPage() {
               'Sin comprobante adjunto'
             ),
           },
-          // La anulación (quién, cuándo y por qué) justo antes del Estado, que sigue de último.
-          ...(esVentaAnulada(detailModal.data) ? [
-            { label: 'Anulada por', value: detailModal.data.anulado_por || 'Sin registro' },
-            {
-              label: 'Fecha de Anulación',
-              value: detailModal.data.fecha_anulacion ? new Date(detailModal.data.fecha_anulacion).toLocaleString('es-CO') : 'N/A',
-            },
-            { label: 'Motivo de Anulación', value: detailModal.data.motivo_anulacion || 'Sin motivo registrado' },
-          ] : []),
           { label: 'Estado', value: detailModal.data.estado },
         ] : []}
       />
 
-      <AnularVentaModal
-        venta={anulacion.venta}
-        enviando={anulacion.enviando}
-        error={anulacion.error}
-        onConfirmar={anulacion.confirmar}
-        onCerrar={anulacion.cerrar}
-        onEscribir={anulacion.limpiarError}
+      <VentaFormModal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        onSave={handleCreate}
+        isLoading={isSaving}
+      />
+
+      <ConfirmDialog
+        isOpen={accionVenta.dialogo.isOpen}
+        title={
+          esAccionAnular
+            ? `¿Anular la venta #${accionVenta.dialogo.venta?.id_venta}?`
+            : `¿Restaurar la venta #${accionVenta.dialogo.venta?.id_venta}?`
+        }
+        message={
+          esAccionAnular
+            ? 'La venta quedará marcada como Anulada (sin eliminarse), no sumará en los totales, el inventario se devolverá y podrás restaurarla después.'
+            : 'La venta volverá a estar vigente, sumará en los totales y se descontará nuevamente el inventario de sus productos.'
+        }
+        confirmText={esAccionAnular ? 'Anular venta' : 'Restaurar venta'}
+        confirmVariant={esAccionAnular ? 'danger' : 'success'}
+        onConfirm={accionVenta.confirmar}
+        onCancel={accionVenta.cerrar}
+        isLoading={accionVenta.enviando}
+        loadingText={esAccionAnular ? 'Anulando…' : 'Restaurando…'}
       />
     </div>
   );

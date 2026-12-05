@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { ClipboardList, CheckCircle, Truck, DollarSign } from 'lucide-react';
-import { usePedidos, esVenta } from '../hooks/usePedidos';
+import { usePedidos, esFinalizado } from '../hooks/usePedidos';
 import { getClientes } from '../../clientes/services/clientesService';
 import { getUsuarios } from '../../usuarios/services/usuariosService';
 import { getSedes } from '../../sedes/services/sedesService';
@@ -12,7 +12,7 @@ import DetailModal from '../../../shared/components/DetailModal';
 import PageHeader from '../../../shared/components/PageHeader';
 import { MetricCard } from '../../../shared/components/MetricCard';
 import { usePermissions } from '../../../shared/contexts/PermissionContext';
-import StatusSwitch from '../../../shared/components/StatusSwitch';
+import EstadoBadge from '../../../shared/ui/EstadoBadge';
 import { CustomSelect } from '../../../shared/components/CustomSelect';
 import ErrorBanner from '../../../shared/components/ErrorBanner';
 import { exportToPdf } from '../../../shared/utils/exportToPdf';
@@ -23,6 +23,24 @@ const conEstadoAlFinal = (columns) => [
   ...columns.filter((c) => c.key !== 'estado'),
   ...columns.filter((c) => c.key === 'estado'),
 ];
+
+const formatFecha = (val) => {
+  if (!val) return 'Por definir';
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleDateString('es-CO');
+};
+
+const ESTADOS_DISPONIBLES = {
+  Pendiente: ['Pendiente', 'En proceso', 'Entregado', 'Anulado'],
+  'En proceso': ['En proceso', 'Entregado', 'Anulado'],
+};
+
+const ESTADO_STATUS_MAP = {
+  pendiente: { label: 'Pendiente', color: 'warning' },
+  'en proceso': { label: 'En proceso', color: 'info' },
+  entregado: { label: 'Entregado', color: 'success' },
+  anulado: { label: 'Anulado', color: 'destructive' },
+};
 
 export default function PedidosPage() {
   const { can } = usePermissions();
@@ -84,21 +102,20 @@ export default function PedidosPage() {
     [sedes]
   );
 
-
   const totalPedidos = rawPedidos.length;
   const entregados = rawPedidos.filter((p) => String(p.estado).toLowerCase() === 'entregado').length;
   const enCamino = rawPedidos.filter((p) =>
-    ['pendiente', 'en preparacion', 'listo para entregar'].includes(String(p.estado).toLowerCase())
+    ['pendiente', 'en proceso'].includes(String(p.estado).toLowerCase())
   ).length;
-  const totalFacturado = rawPedidos.reduce((acc, p) => acc + (p.totalNum || p.valor_total || 0), 0);
+  const totalFacturado = rawPedidos
+    .filter((p) => String(p.estado).toLowerCase() !== 'anulado')
+    .reduce((acc, p) => acc + (Number(p.valor_total) || 0), 0);
 
   const filteredData = useMemo(() => {
     return rawPedidos.filter((p) => {
-      // Un pedido Entregado (o una venta anulada) es una venta: se consulta en Ventas.
-      if (esVenta(p)) return false;
       const q = searchQuery.toLowerCase().trim();
-      const clienteNombre = (clientesNames[p.id_cliente] || '').toLowerCase();
-      const usuarioNombre = (usuariosNames[p.id_usuario] || '').toLowerCase();
+      const clienteNombre = (p.cliente_nombre || clientesNames[p.id_cliente] || '').toLowerCase();
+      const usuarioNombre = (p.usuario_nombre || usuariosNames[p.id_usuario] || '').toLowerCase();
       const matchesSearch =
         !q ||
         String(p.id_pedido).toLowerCase().includes(q) ||
@@ -125,51 +142,72 @@ export default function PedidosPage() {
       {
         key: 'id_cliente',
         label: 'Cliente',
-        render: (value) => (
+        render: (value, p) => (
           <span className="font-semibold text-foreground">
-            {clientesNames[value] || (typeof value === 'string' && isNaN(Number(value)) ? value : `Cliente #${value}`)}
+            {p.cliente_nombre || clientesNames[value] || `Cliente #${value}`}
           </span>
         ),
       },
       {
         key: 'id_sede',
         label: 'Sede',
-        render: (value) => <span className="text-muted-foreground text-xs">{value === 1 ? 'Sede Principal (Ibagué)' : `Sede #${value}`}</span>,
+        render: (value, p) => (
+          <span className="text-muted-foreground text-xs">
+            {p.sede_nombre || sedesNames[value] || `Sede #${value}`}
+          </span>
+        ),
       },
       {
         key: 'id_usuario',
         label: 'Asesor',
-        render: (value) => <span className="text-muted-foreground text-xs">{usuariosNames[value] || `Usuario #${value}`}</span>,
+        render: (value, p) => (
+          <span className="text-muted-foreground text-xs">
+            {p.usuario_nombre || usuariosNames[value] || `Usuario #${value}`}
+          </span>
+        ),
       },
       {
         key: 'fecha_pedido',
         label: 'Fecha Pedido',
-        render: (value) => <span className="text-muted-foreground text-xs">{value}</span>,
+        render: (value) => <span className="text-muted-foreground text-xs">{formatFecha(value)}</span>,
       },
       {
         key: 'fecha_entrega',
         label: 'Fecha Entrega',
-        render: (value) => <span className="text-muted-foreground text-xs">{value || 'Por definir'}</span>,
+        render: (value) => <span className="text-muted-foreground text-xs">{formatFecha(value)}</span>,
       },
       {
         key: 'valor_total',
         label: 'Valor Total',
-        render: (value, p) => (
+        render: (value) => (
           <span className="font-semibold text-primary">
-            ${Number(p.totalNum || value || 0).toLocaleString('es-CO')}
+            ${Number(value || 0).toLocaleString('es-CO')}
           </span>
         ),
       },
       {
         key: 'estado',
         label: 'Estado',
-        render: (value, pedido) => (
-          <StatusSwitch
-            value={value}
-            disabled={!can('pedidos', 'cambiar_estado')}
-            onToggle={() => handleRequestStatusChange(pedido)}
-          />
-        ),
+        render: (value, pedido) => {
+          const opciones = ESTADOS_DISPONIBLES[value];
+          if (opciones && can('pedidos', 'cambiar_estado')) {
+            return (
+              <select
+                aria-label={`Estado del pedido #${pedido.id_pedido}`}
+                value={value}
+                onChange={(e) => handleRequestStatusChange(pedido, e.target.value)}
+                className="h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+              >
+                {opciones.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            );
+          }
+          return <EstadoBadge value={value} statusMap={ESTADO_STATUS_MAP} />;
+        },
       },
       {
         key: 'acciones',
@@ -181,7 +219,7 @@ export default function PedidosPage() {
               setSelectedPedido(pedido);
               setShowModal(true);
             }}
-            editDisabled={!can('pedidos', 'editar') || esVenta(pedido)}
+            editDisabled={!can('pedidos', 'editar') || esFinalizado(pedido)}
             onDelete={() =>
               setDeleteDialog({
                 isOpen: true,
@@ -189,12 +227,13 @@ export default function PedidosPage() {
                 nombre: `Pedido #${pedido.id_pedido}`,
               })
             }
-            deleteDisabled={!can('pedidos', 'eliminar')}
+            deleteDisabled={!can('pedidos', 'anular') || String(pedido.estado).toLowerCase() === 'anulado'}
+            deleteTitle="Anular pedido"
           />
         ),
       },
     ]),
-    [can, setDetailModal, setShowModal, setDeleteDialog, handleRequestStatusChange]
+    [can, clientesNames, sedesNames, usuariosNames, setDetailModal, setShowModal, setDeleteDialog, handleRequestStatusChange]
   );
 
   const handleExportPdf = () => {
@@ -210,7 +249,7 @@ export default function PedidosPage() {
           header: 'Sede Despacho',
           accessor: (p) => p.sede_nombre || sedesNames[p.id_sede] || `Sede #${p.id_sede}`,
         },
-        { header: 'Fecha Entrega', key: 'fecha_entrega' },
+        { header: 'Fecha Entrega', accessor: (p) => formatFecha(p.fecha_entrega) },
         {
           header: 'Valor Total',
           accessor: (p) => `$${Number(p.valor_total || 0).toLocaleString('es-CO')}`,
@@ -235,7 +274,7 @@ export default function PedidosPage() {
           header: 'Sede de Despacho',
           accessor: (p) => p.sede_nombre || sedesNames[p.id_sede] || `Sede #${p.id_sede}`,
         },
-        { header: 'Fecha Estimada Entrega', key: 'fecha_entrega', align: 'center' },
+        { header: 'Fecha Estimada Entrega', accessor: (p) => formatFecha(p.fecha_entrega), align: 'center' },
         {
           header: 'Valor Total ($)',
           accessor: (p) => `$${Number(p.valor_total || 0).toLocaleString('es-CO')}`,
@@ -269,25 +308,18 @@ export default function PedidosPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-stretch">
         <MetricCard index={0} title="Total Pedidos" value={totalPedidos} icon={ClipboardList} variant="primary" />
         <MetricCard index={1} title="Entregados" value={entregados} icon={CheckCircle} variant="success" />
-        <MetricCard index={2} title="En Camino" value={enCamino} icon={Truck} variant="warning" />
+        <MetricCard index={2} title="En Proceso / Pendientes" value={enCamino} icon={Truck} variant="warning" />
         <MetricCard index={3} title="Valor Facturado" value={`$${totalFacturado.toLocaleString('es-CO')}`} icon={DollarSign} variant="accent" />
       </div>
 
       <ErrorBanner message={loadError} onRetry={refetch} />
 
-      {/* Tabla con DataTable */}
       <DataTable
         columns={columns}
         data={filteredData}
         isLoading={isLoading}
         emptyIcon={ClipboardList}
         entityName="pedidos"
-        onAdd={() => {
-          setSelectedPedido(null);
-          setShowModal(true);
-        }}
-        addLabel="Nuevo Pedido"
-        addDisabled={!can('pedidos', 'crear')}
         isFiltered={Boolean(searchQuery || estadoFilter !== 'Todos')}
         searchPlaceholder="Buscar por número, cliente o observaciones..."
         searchValue={searchQuery}
@@ -300,8 +332,8 @@ export default function PedidosPage() {
           >
             <option value="Todos">Todos los estados</option>
             <option value="Pendiente">Pendiente</option>
-            <option value="En preparacion">En Preparación</option>
-            <option value="Listo para entregar">Listo para Entregar</option>
+            <option value="En proceso">En proceso</option>
+            <option value="Entregado">Entregado</option>
             <option value="Anulado">Anulado</option>
           </CustomSelect>
         }
@@ -313,12 +345,13 @@ export default function PedidosPage() {
         title="Detalle del Pedido de Arepas"
         fields={detailModal.data ? [
           { label: 'ID Pedido', value: `#${detailModal.data.id_pedido}` },
-          { label: 'Cliente', value: clientesNames[detailModal.data.id_cliente] || `Cliente #${detailModal.data.id_cliente}` },
-          { label: 'Sede / Punto de Entrega', value: detailModal.data.id_sede === 1 ? 'Sede Principal (Ibagué)' : `Sede #${detailModal.data.id_sede}` },
-          { label: 'Asesor / Registrado por', value: usuariosNames[detailModal.data.id_usuario] || `Usuario #${detailModal.data.id_usuario}` },
-          { label: 'Fecha de Creación', value: detailModal.data.fecha_pedido },
-          { label: 'Fecha de Entrega Estimada', value: detailModal.data.fecha_entrega || 'Por definir' },
-          { label: 'Valor Total', value: <span className="font-semibold text-primary">{`$${Number(detailModal.data.totalNum || detailModal.data.valor_total || 0).toLocaleString('es-CO')}`}</span> },
+          { label: 'Cliente', value: detailModal.data.cliente_nombre || clientesNames[detailModal.data.id_cliente] || `Cliente #${detailModal.data.id_cliente}` },
+          { label: 'Sede / Punto de Entrega', value: detailModal.data.sede_nombre || sedesNames[detailModal.data.id_sede] || `Sede #${detailModal.data.id_sede}` },
+          { label: 'Asesor / Registrado por', value: detailModal.data.usuario_nombre || usuariosNames[detailModal.data.id_usuario] || `Usuario #${detailModal.data.id_usuario}` },
+          { label: 'Fecha de Creación', value: formatFecha(detailModal.data.fecha_pedido) },
+          { label: 'Fecha de Entrega Estimada', value: formatFecha(detailModal.data.fecha_entrega) },
+          { label: 'Medio de Pago', value: detailModal.data.medio_pago || 'Efectivo' },
+          { label: 'Valor Total', value: <span className="font-semibold text-primary">{`$${Number(detailModal.data.valor_total || 0).toLocaleString('es-CO')}`}</span> },
           {
             label: 'Productos del Pedido',
             value: (
@@ -351,9 +384,9 @@ export default function PedidosPage() {
 
       <ConfirmDialog
         isOpen={deleteDialog.isOpen}
-        title="Eliminar Pedido"
-        message={`¿Estás seguro de que deseas eliminar el pedido "${deleteDialog.nombre}"? Esta acción no se puede deshacer.`}
-        confirmText="Eliminar"
+        title="Anular Pedido"
+        message={`¿Estás seguro de que deseas anular el pedido "${deleteDialog.nombre}"?`}
+        confirmText="Anular"
         onConfirm={handleDelete}
         onCancel={() => setDeleteDialog({ isOpen: false, id: null, nombre: '' })}
         isLoading={isDeleting}
@@ -363,16 +396,18 @@ export default function PedidosPage() {
       <ConfirmDialog
         isOpen={statusDialog.isOpen}
         title={`Cambiar Estado a ${statusDialog.nextEstado}`}
-        message={`¿Estás seguro de que deseas cambiar el estado del pedido #${statusDialog.pedido?.id_pedido} de ${statusDialog.pedido?.estado || 'Pendiente'} a ${statusDialog.nextEstado}?`}
+        message={
+          statusDialog.nextEstado === 'Entregado'
+            ? `¿Confirmas marcar el pedido #${statusDialog.pedido?.id_pedido} como Entregado? Se descontará el inventario y se registrará automáticamente en Ventas.`
+            : `¿Estás seguro de que deseas cambiar el estado del pedido #${statusDialog.pedido?.id_pedido} de ${statusDialog.pedido?.estado || 'Pendiente'} a ${statusDialog.nextEstado}?`
+        }
         confirmText={`Cambiar a ${statusDialog.nextEstado}`}
-        confirmVariant={statusDialog.nextEstado === 'Activo' ? 'success' : 'warning'}
+        confirmVariant={statusDialog.nextEstado === 'Entregado' ? 'success' : 'warning'}
         onConfirm={handleConfirmStatusChange}
-        onCancel={() => setStatusDialog({ isOpen: false, pedido: null, nextEstado: 'Activo' })}
+        onCancel={() => setStatusDialog({ isOpen: false, pedido: null, nextEstado: '' })}
         isLoading={isUpdatingStatus}
         loadingText="Cambiando estado…"
       />
     </div>
   );
 }
-
-

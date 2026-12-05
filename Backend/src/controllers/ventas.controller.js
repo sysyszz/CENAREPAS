@@ -1,11 +1,10 @@
 import { VentasService } from '../services/ventas.service.js';
 import { successResponse, errorResponse } from '../utils/response.js';
 
-const SOLO_LECTURA =
-  'Las ventas son de solo lectura: una venta se registra marcando un pedido como Entregado (y se anula anulando el pedido).';
+const SOLO_LECTURA = 'Esta operación no está habilitada para ventas.';
 
-/** ?incluir_anuladas=1 (o true): también las ventas anuladas. */
-const conAnuladas = (req) => ['1', 'true'].includes(String(req.query.incluir_anuladas || '').toLowerCase());
+/** ?incluir_anuladas=0 (o false) oculta anuladas; por defecto las incluye. */
+const conAnuladas = (req) => !['0', 'false'].includes(String(req.query.incluir_anuladas || '').toLowerCase());
 
 export class VentasController {
   static async getAll(req, res, next) {
@@ -23,11 +22,27 @@ export class VentasController {
     } catch (e) { next(e); }
   }
 
-  /** POST /ventas/:id/anular { motivo } → la venta queda Anulada. */
+  /** POST /ventas → crea una venta directa y descuenta inventario. */
+  static async create(req, res, next) {
+    try {
+      const data = await VentasService.crear(req.user, req.body || {});
+      return successResponse(res, data, 'Venta creada exitosamente', 201);
+    } catch (e) { next(e); }
+  }
+
+  /** POST /ventas/:id/anular → anulación temporal (devuelve inventario). */
   static async anular(req, res, next) {
     try {
-      const data = await VentasService.anular(req.user, req.params.id, req.body?.motivo);
+      const data = await VentasService.anular(req.user, req.params.id);
       return successResponse(res, data, `La venta #${req.params.id} fue anulada`);
+    } catch (e) { next(e); }
+  }
+
+  /** POST /ventas/:id/restaurar → restaura venta anulada y descuenta inventario. */
+  static async restaurar(req, res, next) {
+    try {
+      const data = await VentasService.restaurar(req.user, req.params.id);
+      return successResponse(res, data, `La venta #${req.params.id} fue restaurada`);
     } catch (e) { next(e); }
   }
 
@@ -50,9 +65,9 @@ export class VentasController {
     } catch (e) { next(e); }
   }
 
-  /** POST, PUT y DELETE: 405 con la explicación para la web. */
+  /** PUT y DELETE: no habilitados. */
   static soloLectura(req, res) {
-    res.set('Allow', 'GET');
+    res.set('Allow', 'GET, POST');
     return errorResponse(res, SOLO_LECTURA, 405);
   }
 }
