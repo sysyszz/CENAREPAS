@@ -5,6 +5,7 @@ import { badRequest, conflict, notFound } from '../utils/httpError.js';
 import { enteroPositivo, normalizarMedioPago } from '../utils/normalizar.js';
 import { cloudinaryConfigurado } from '../utils/almacenamiento.js';
 import { archivoComprobante, urlTemporalComprobante } from '../middlewares/comprobante.middleware.js';
+import { invalidarCacheDashboard } from '../utils/dashboardCache.js';
 
 /**
  * Consulta completa de ventas desde la tabla real `venta` y `detalle_venta`.
@@ -252,6 +253,7 @@ export class VentasService {
       return nuevaId;
     });
 
+    invalidarCacheDashboard();
     return this.getById(idVenta, { incluirAnuladas: true });
   }
 
@@ -281,6 +283,7 @@ export class VentasService {
         await db.query('UPDATE pedido SET stock_descontado = FALSE WHERE id_pedido = $1', [venta.id_pedido]);
       }
     });
+    invalidarCacheDashboard();
     return this.getById(id, { incluirAnuladas: true });
   }
 
@@ -341,6 +344,7 @@ export class VentasService {
 
       await db.query('UPDATE venta SET estado = $1 WHERE id_venta = $2', [estadoRestaurado, id]);
     });
+    invalidarCacheDashboard();
     return this.getById(id, { incluirAnuladas: true });
   }
 
