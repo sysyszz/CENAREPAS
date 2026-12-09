@@ -16,6 +16,10 @@ export const updatePedido = async (id_pedido, pedido) => {
   return api.put(`/pedidos/${id_pedido}`, pedido);
 };
 
+export const cambiarEstadoPedido = async (id_pedido, estado, motivo) => {
+  return api.patch(`/pedidos/${id_pedido}/estado`, { estado, ...(motivo ? { motivo } : {}) });
+};
+
 export const deletePedido = async (id_pedido) => {
   return api.delete(`/pedidos/${id_pedido}`);
 };

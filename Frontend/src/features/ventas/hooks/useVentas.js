@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getVentas } from '../services/ventasService';
+import { getVentas, createVenta } from '../services/ventasService';
+import { toast } from '../../../shared/utils/toast';
 
 export const esVentaAnulada = (v) => String(v?.estado || '').toLowerCase() === 'anulada';
 
@@ -8,6 +9,8 @@ export function useVentas() {
   const [searchQuery, setSearchQuery] = useState('');
   const [estadoFilter, setEstadoFilter] = useState('Todos');
   const [mostrarAnuladas, setMostrarAnuladas] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [detailModal, setDetailModal] = useState({ isOpen: false, data: null });
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -28,6 +31,20 @@ export function useVentas() {
     fetchVentas();
   }, []);
 
+  const handleCreate = async (payload) => {
+    setIsSaving(true);
+    try {
+      const created = await createVenta(payload);
+      setVentas((prev) => [created, ...prev]);
+      setShowModal(false);
+      toast.success(`Venta #${created.id_venta} registrada correctamente`);
+    } catch (error) {
+      toast.error(error?.data?.message || error?.message || 'No se pudo registrar la venta');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const filteredVentas = useMemo(() => {
     return ventas.filter((v) => {
       if (!mostrarAnuladas && esVentaAnulada(v)) return false;
@@ -35,8 +52,9 @@ export function useVentas() {
       const matchesSearch =
         !q ||
         String(v.id_venta).toLowerCase().includes(q) ||
+        String(v.id_pedido || '').toLowerCase().includes(q) ||
         String(v.id_cliente).toLowerCase().includes(q) ||
-        String(v.id_sede).toLowerCase().includes(q) ||
+        (v.cliente_nombre || '').toLowerCase().includes(q) ||
         (v.medio_pago || '').toLowerCase().includes(q);
       const isTodosEstado = estadoFilter === 'Todos' || estadoFilter === 'Todos los estados';
       const matchesEstado = isTodosEstado || String(v.estado).toLowerCase() === String(estadoFilter).toLowerCase();
@@ -44,8 +62,6 @@ export function useVentas() {
     });
   }, [ventas, searchQuery, estadoFilter, mostrarAnuladas]);
 
-  // Solo lectura: el backend responde 405 a crear o editar ventas (una venta es un
-  // pedido Entregado). Anular: useAnularVenta, dentro del plazo.
   return {
     mostrarAnuladas,
     setMostrarAnuladas,
@@ -55,6 +71,10 @@ export function useVentas() {
     setSearchQuery,
     estadoFilter,
     setEstadoFilter,
+    showModal,
+    setShowModal,
+    isSaving,
+    handleCreate,
     detailModal,
     setDetailModal,
     isLoading,

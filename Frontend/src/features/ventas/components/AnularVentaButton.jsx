@@ -1,34 +1,42 @@
-import { XCircle } from 'lucide-react';
-import { plazoAnulacion } from '../hooks/useAnularVenta';
+import { XCircle, RotateCcw } from 'lucide-react';
 
-const botonClass =
-  'inline-flex items-center justify-center p-1.5 rounded-full text-destructive hover:bg-destructive/10 transition-all duration-150 disabled:opacity-40 disabled:pointer-events-none cursor-pointer';
+const anularClass =
+  'inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold text-destructive hover:bg-destructive/10 transition-all duration-150 cursor-pointer';
+
+const restaurarClass =
+  'inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold text-[#5A7A3A] dark:text-[#AEC094] hover:bg-[#5A7A3A]/15 transition-all duration-150 cursor-pointer';
 
 /**
- * "Anular venta" por fila: habilitado solo dentro del plazo y para los roles
- * que pueden anular. Un botón deshabilitado no muestra su title, por eso el
- * tooltip va en el span que lo envuelve.
+ * Acción por fila en Ventas: "Anular" si está vigente, o "Restaurar" si está Anulada.
  */
-export default function AnularVentaButton({ venta, onAnular }) {
-  const { vigente, horasRestantes, puedeAnularRol } = plazoAnulacion(venta);
-  const motivoBloqueo = !vigente
-    ? 'El plazo para anular esta venta ya venció'
-    : !puedeAnularRol
-      ? 'Solo un Administrador puede anular ventas'
-      : '';
+export default function AnularVentaButton({ venta, onAnular, onRestaurar }) {
+  const estaAnulada = String(venta?.estado || '').toLowerCase() === 'anulada';
 
-  return (
-    <span className="inline-flex items-center gap-1" title={motivoBloqueo || `Anular venta · Anulable por ${horasRestantes} h`}>
+  if (estaAnulada) {
+    return (
       <button
         type="button"
-        onClick={() => onAnular(venta)}
-        disabled={Boolean(motivoBloqueo)}
-        className={botonClass}
-        aria-label={motivoBloqueo || 'Anular venta'}
+        onClick={() => onRestaurar(venta)}
+        className={restaurarClass}
+        title="Restaurar venta"
+        aria-label={`Restaurar venta #${venta?.id_venta}`}
       >
-        <XCircle className="w-4 h-4 shrink-0" />
+        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+        <span>Restaurar</span>
       </button>
-      {vigente && <span className="text-[11px] text-muted-foreground whitespace-nowrap">Anulable por {horasRestantes} h</span>}
-    </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onAnular(venta)}
+      className={anularClass}
+      title="Anular venta"
+      aria-label={`Anular venta #${venta?.id_venta}`}
+    >
+      <XCircle className="w-3.5 h-3.5 shrink-0" />
+      <span>Anular</span>
+    </button>
   );
 }

@@ -10,6 +10,14 @@ import { CreditosService } from './creditos.service.js';
 import { eliminarSinAsociados } from '../utils/eliminacion.js';
 import { NotificacionesService } from './notificaciones.service.js';
 import { invalidarCacheDashboard } from '../utils/dashboardCache.js';
+import { VentasService } from './ventas.service.js';
+
+const TRANSICIONES_PEDIDO_LOCAL = {
+  Pendiente: ['En proceso', 'Entregado', 'Anulado'],
+  'En proceso': ['Entregado', 'Anulado'],
+  Entregado: ['Anulado'],
+  Anulado: [],
+};
 
 /**
  * Pedido único (pedidos y ventas fusionados): Pendiente → En proceso →
@@ -384,7 +392,7 @@ export class PedidosService {
 
   static async #aplicarEstado(db, usuario, id, nuevoEstado, motivo) {
     const pedido = (await db.query('SELECT * FROM pedido WHERE id_pedido = $1 FOR UPDATE', [id])).rows[0];
-    if (!TRANSICIONES_PEDIDO[pedido.estado].includes(nuevoEstado)) {
+    if (!TRANSICIONES_PEDIDO_LOCAL[pedido.estado]?.includes(nuevoEstado)) {
       throw conflict(`Un pedido ${pedido.estado} no puede pasar a ${nuevoEstado}`);
     }
     if (pedido.estado === 'Entregado' && nuevoEstado === 'Anulado') {
@@ -393,31 +401,32 @@ export class PedidosService {
     let motivoNotificado = null;
 
     if (nuevoEstado === 'Entregado') {
-      // CA-121-002: entregar = vender; descuenta el stock de forma atómica.
-      const detalles = await db.query(
-        `SELECT dp.id_producto, dp.cantidad, pr.nombre
-         FROM detalle_pedido dp JOIN producto pr ON pr.id_producto = dp.id_producto
-         WHERE dp.id_pedido = $1 ORDER BY dp.id_producto
-         FOR UPDATE OF pr`,
-        [id]
-      );
-      for (const d of detalles.rows) {
-        const res = await db.query(
-          `UPDATE producto SET stock_actual = stock_actual - $1
-           WHERE id_producto = $2 AND stock_actual >= $1 RETURNING stock_actual`,
-          [d.cantidad, d.id_producto]
+      // CA-121-002: entregar = vender; descuenta el stock de forma atómica si aún no se descontó.
+      if (!pedido.stock_descontado) {
+        const detalles = await db.query(
+          `SELECT dp.id_producto, dp.cantidad, pr.nombre
+           FROM detalle_pedido dp JOIN producto pr ON pr.id_producto = dp.id_producto
+           WHERE dp.id_pedido = $1 ORDER BY dp.id_producto
+           FOR UPDATE OF pr`,
+          [id]
         );
-        if (res.rows.length === 0) throw conflict(`No hay stock suficiente de ${d.nombre} para entregar el pedido`);
+        for (const d of detalles.rows) {
+          const res = await db.query(
+            `UPDATE producto SET stock_actual = stock_actual - $1
+             WHERE id_producto = $2 AND stock_actual >= $1 RETURNING stock_actual`,
+            [d.cantidad, d.id_producto]
+          );
+          if (res.rows.length === 0) throw conflict(`No hay stock suficiente de ${d.nombre} para entregar el pedido`);
+        }
       }
       await db.query(
-        `UPDATE pedido SET estado = 'Entregado', fecha_entregado = NOW(), stock_descontado = TRUE WHERE id_pedido = $1`,
+        `UPDATE pedido SET estado = 'Entregado', fecha_entregado = COALESCE(fecha_entregado, NOW()), stock_descontado = TRUE WHERE id_pedido = $1`,
         [id]
       );
+      await VentasService.registrarDesdePedido(db, id);
     } else if (nuevoEstado === 'Anulado') {
-      // CA-111-002: el motivo queda en el historial. La web aún no lo pide (ver CAMBIOS_PENDIENTES_WEB.md).
       motivoNotificado = texto(motivo) || `Anulado por ${usuario.nombre} sin motivo registrado`;
       if (pedido.stock_descontado) {
-        // CA-125-002: anular una venta repone el inventario.
         await db.query(
           `UPDATE producto pr SET stock_actual = pr.stock_actual + dp.cantidad
            FROM detalle_pedido dp WHERE dp.id_pedido = $1 AND dp.id_producto = pr.id_producto`,
@@ -428,6 +437,10 @@ export class PedidosService {
         `UPDATE pedido SET estado = 'Anulado', motivo_anulacion = $1, fecha_anulacion = NOW(), stock_descontado = FALSE
          WHERE id_pedido = $2`,
         [motivoNotificado, id]
+      );
+      await db.query(
+        `UPDATE venta SET estado = 'Anulada' WHERE id_pedido = $1 AND estado <> 'Anulada'`,
+        [id]
       );
       await CreditosService.anularDePedido(db, id, motivoNotificado);
     } else {
