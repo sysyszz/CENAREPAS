@@ -227,8 +227,8 @@ export default function PedidosPage() {
                 nombre: `Pedido #${pedido.id_pedido}`,
               })
             }
-            deleteDisabled={!can('pedidos', 'anular') || String(pedido.estado).toLowerCase() === 'anulado'}
-            deleteTitle="Anular pedido"
+            deleteDisabled={!can('pedidos', 'anular') || esFinalizado(pedido)}
+            deleteTitle={String(pedido.estado).toLowerCase() === 'entregado' ? 'Gestionar anulación desde Ventas' : 'Anular pedido'}
           />
         ),
       },
@@ -350,8 +350,14 @@ export default function PedidosPage() {
           { label: 'Asesor / Registrado por', value: detailModal.data.usuario_nombre || usuariosNames[detailModal.data.id_usuario] || `Usuario #${detailModal.data.id_usuario}` },
           { label: 'Fecha de Creación', value: formatFecha(detailModal.data.fecha_pedido) },
           { label: 'Fecha de Entrega Estimada', value: formatFecha(detailModal.data.fecha_entrega) },
+          ...(detailModal.data.fecha_entregado
+            ? [{ label: 'Fecha de Entrega Real', value: new Date(detailModal.data.fecha_entregado).toLocaleString('es-CO') }]
+            : []),
           { label: 'Medio de Pago', value: detailModal.data.medio_pago || 'Efectivo' },
           { label: 'Valor Total', value: <span className="font-semibold text-primary">{`$${Number(detailModal.data.valor_total || 0).toLocaleString('es-CO')}`}</span> },
+          ...(Number(detailModal.data.credito_saldo) > 0
+            ? [{ label: 'Saldo Pendiente (Crédito)', value: <span className="font-semibold text-amber-600 dark:text-amber-400">{`$${Number(detailModal.data.credito_saldo).toLocaleString('es-CO')}`}</span> }]
+            : []),
           {
             label: 'Productos del Pedido',
             value: (

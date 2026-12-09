@@ -331,6 +331,9 @@ export default function VentasPage() {
           { label: 'Fecha Venta', value: detailModal.data.fecha_venta ? new Date(detailModal.data.fecha_venta).toLocaleString('es-CO') : 'N/A' },
           { label: 'Medio de Pago', value: <span className="capitalize">{detailModal.data.medio_pago}</span> },
           { label: 'Valor Total', value: <span className="font-semibold text-primary">{`$${Number(detailModal.data.valor_total || 0).toLocaleString('es-CO')}`}</span> },
+          ...(Number(detailModal.data.saldo_pendiente) > 0
+            ? [{ label: 'Saldo Pendiente (Crédito)', value: <span className="font-semibold text-amber-600 dark:text-amber-400">{`$${Number(detailModal.data.saldo_pendiente).toLocaleString('es-CO')}`}</span> }]
+            : []),
           {
             label: 'Productos Vendidos',
             value: (
