@@ -74,13 +74,24 @@ export function usePedidos() {
           toast.success('Cambios guardados');
         }
       } else {
-        let created = await createPedido(formData);
-        if (formData.estado && formData.estado !== 'Pendiente') {
-          created = await cambiarEstadoPedido(created.id_pedido, formData.estado);
-        }
+        const created = await createPedido(formData);
         setPedidos((prev) => [created, ...prev]);
-        if (esEntregado(created)) {
-          toast.success(`Pedido #${created.id_pedido} creado como Entregado y registrado en Ventas`);
+        if (formData.estado && formData.estado !== 'Pendiente') {
+          try {
+            const actualizado = await cambiarEstadoPedido(created.id_pedido, formData.estado);
+            setPedidos((prev) =>
+              prev.map((p) => (p.id_pedido === created.id_pedido ? { ...p, ...actualizado } : p))
+            );
+            if (esEntregado(actualizado)) {
+              toast.success(`Pedido #${created.id_pedido} creado como Entregado y registrado en Ventas`);
+            } else {
+              toast.success(`Pedido #${created.id_pedido} creado en estado ${actualizado?.estado || formData.estado}`);
+            }
+          } catch (errEstado) {
+            toast.error(
+              `Pedido #${created.id_pedido} creado como Pendiente, pero no pasó a ${formData.estado}: ${errEstado?.data?.message || errEstado?.message || 'revisa el stock'}`
+            );
+          }
         } else {
           toast.success('Pedido creado');
         }

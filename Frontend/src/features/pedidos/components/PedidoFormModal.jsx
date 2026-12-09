@@ -45,6 +45,7 @@ export function PedidoFormModal({ open, onClose, pedido = null, onSave, isLoadin
   const [currentStep, setCurrentStep] = useState(0);
 
   useEffect(() => {
+    if (!open) return;
     getOpcionesComo('clientes', 'id_cliente').then((data) => {
       if (Array.isArray(data)) setClientes(data);
     }).catch(() => {});
@@ -57,7 +58,7 @@ export function PedidoFormModal({ open, onClose, pedido = null, onSave, isLoadin
     getOpcionesComo('productos', 'id_producto').then((data) => {
       if (Array.isArray(data)) setAvailableProductos(data);
     }).catch(() => {});
-  }, []);
+  }, [open]);
 
   // Al cambiar el producto seleccionado, precargar su precio_venta real
   useEffect(() => {
@@ -75,8 +76,8 @@ export function PedidoFormModal({ open, onClose, pedido = null, onSave, isLoadin
     if (open) {
       setCurrentStep(0);
       if (pedido) {
-        setIdCliente(pedido.id_cliente ? String(pedido.id_cliente) : (clientes[0]?.id_cliente ? String(clientes[0].id_cliente) : ''));
-        setIdSede(pedido.id_sede ? String(pedido.id_sede) : (sedes[0]?.id_sede ? String(sedes[0].id_sede) : ''));
+        setIdCliente(pedido.id_cliente ? String(pedido.id_cliente) : '');
+        setIdSede(pedido.id_sede ? String(pedido.id_sede) : '');
         setFechaEntrega(toInputDate(pedido.fecha_entrega) || hoyISO());
         setMedioPago(pedido.medio_pago || 'Efectivo');
         setEstado(pedido.estado || 'Pendiente');
@@ -84,23 +85,20 @@ export function PedidoFormModal({ open, onClose, pedido = null, onSave, isLoadin
 
         if (Array.isArray(pedido.detalles) && pedido.detalles.length > 0) {
           setDetalles(
-            pedido.detalles.map((d) => {
-              const prod = availableProductos.find((p) => p.id_producto === d.id_producto);
-              return {
-                id_producto: d.id_producto,
-                nombre_producto: d.producto_nombre || prod?.nombre || d.nombre_producto || `Producto #${d.id_producto}`,
-                cantidad: Number(d.cantidad) || 0,
-                precio_unitario: Number(d.precio_unitario) || 0,
-                subtotal: Number(d.subtotal) || Number(d.cantidad) * Number(d.precio_unitario),
-              };
-            })
+            pedido.detalles.map((d) => ({
+              id_producto: d.id_producto,
+              nombre_producto: d.producto_nombre || d.nombre_producto || `Producto #${d.id_producto}`,
+              cantidad: Number(d.cantidad) || 0,
+              precio_unitario: Number(d.precio_unitario) || 0,
+              subtotal: Number(d.subtotal) || Number(d.cantidad) * Number(d.precio_unitario),
+            }))
           );
         } else {
           setDetalles([]);
         }
       } else {
-        setIdCliente(clientes[0]?.id_cliente ? String(clientes[0].id_cliente) : '');
-        setIdSede(sedes[0]?.id_sede ? String(sedes[0].id_sede) : '');
+        setIdCliente('');
+        setIdSede('');
         setFechaEntrega(hoyISO());
         setMedioPago('Efectivo');
         setEstado('Pendiente');
@@ -114,7 +112,19 @@ export function PedidoFormModal({ open, onClose, pedido = null, onSave, isLoadin
     } else {
       setCurrentStep(0);
     }
-  }, [pedido, open, clientes, sedes, availableProductos]);
+  }, [pedido, open]);
+
+  useEffect(() => {
+    if (open && !pedido && !idCliente && clientes.length > 0) {
+      setIdCliente(String(clientes[0].id_cliente));
+    }
+  }, [open, pedido, idCliente, clientes]);
+
+  useEffect(() => {
+    if (open && !pedido && !idSede && sedes.length > 0) {
+      setIdSede(String(sedes[0].id_sede));
+    }
+  }, [open, pedido, idSede, sedes]);
 
   const soloEditarDatos = Boolean(pedido && pedido.estado !== 'Pendiente');
 

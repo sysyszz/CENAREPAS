@@ -4,7 +4,7 @@ import { badRequest, conflict, forbidden, notFound } from '../utils/httpError.js
 import { enteroPositivo, normalizarEstadoPedido, normalizarMedioPago, texto } from '../utils/normalizar.js';
 import {
   ANTICIPACION_ANULAR_HORAS, COSTO_ENVIO, HORAS_LIMITE_ANULACION, MOTIVO_ANULACION_MAX, MOTIVO_ANULACION_MIN,
-  MUNICIPIOS_ENTREGA, ROLES_ANULAR_VENTA, SEDE_PEDIDOS_CLIENTE, TRANSICIONES_PEDIDO,
+  MUNICIPIOS_ENTREGA, ROLES_ANULAR_VENTA, SEDE_PEDIDOS_CLIENTE,
 } from '../config/negocio.js';
 import { CreditosService } from './creditos.service.js';
 import { eliminarSinAsociados } from '../utils/eliminacion.js';

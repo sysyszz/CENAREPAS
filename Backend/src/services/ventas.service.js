@@ -20,7 +20,12 @@ const SELECT_VENTA = `
          v.valor_total,
          v.medio_pago,
          v.comprobante_url,
-         v.estado,
+         CASE
+           WHEN v.estado = 'Anulada' THEN 'Anulada'
+           WHEN cr.id_credito IS NOT NULL AND cr.estado = 'Activo' AND cr.saldo_pendiente > 0 THEN 'Pendiente'
+           WHEN cr.id_credito IS NOT NULL AND cr.estado = 'Pagado' THEN 'Pagada'
+           ELSE v.estado
+         END AS estado,
          p.fecha_entregado,
          p.fecha_anulacion,
          p.motivo_anulacion,
