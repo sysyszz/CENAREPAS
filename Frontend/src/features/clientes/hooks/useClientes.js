@@ -81,7 +81,7 @@ export function useClientes() {
       setClientes((prev) => prev.filter((c) => c.id_cliente !== deleteDialog.id));
       toast.success('Cliente eliminado');
     } catch (error) {
-      toast.error('No se pudo eliminar el cliente');
+      toast.error(error?.data?.message || 'No se pudo eliminar el cliente');
     } finally {
       setIsDeleting(false);
       setDeleteDialog({ isOpen: false, id: null, nombre: '' });
